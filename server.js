@@ -13,7 +13,7 @@ const Category = require('./src/models/Category');
 const Order = require('./src/models/Order');
 const SiteSettings = require('./src/models/SiteSettings');
 const Visitor = require('./src/models/Visitor');
-const { buildWhatsAppMessage, configuredWhatsAppNumber, validateOrder } = require('./src/order');
+const { buildWhatsAppMessage, configuredSmsNumber, configuredWhatsAppNumber, validateOrder } = require('./src/order');
 const { csrfProtection } = require('./src/security');
 const { localDirectory, storageStatus } = require('./src/storage');
 const { classifyDevice, detectBrowser, normalizePagePath } = require('./src/visitor');
@@ -229,50 +229,15 @@ function orderWhatsAppNumber(data) {
   return configuredWhatsAppNumber();
 }
 
+function orderSmsNumber(data) {
+  if (data?.sms) return data.sms.enabled ? configuredSmsNumber(data.sms.number) : null;
+  return configuredSmsNumber();
+}
+
 function errorPage(message, status) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Order enquiry not sent</title><body style="font:16px/1.6 system-ui,sans-serif;max-width:38rem;margin:12vh auto;padding:1.5rem;color:#171717"><h1>Order enquiry not sent</h1><p>${message}</p><p>Return to BowlersMechanic and try again, or contact the store directly.</p></body></html>`;
 }
 
-async function recordOrderRequest(body) {
-  if (mongoose.connection.readyState !== 1) {
-    const error = new Error('The order service is unavailable because the catalogue database is not connected. Your request was not recorded.');
-    error.status = 503;
-    throw error;
-  }
-
-  const settings = await SiteSettings.findOne({ key: 'main' }).lean();
-  const products = await Product.find(publishedProductQuery()).lean();
-  const result = validateOrder(body, products);
-  if (result.error) {
-    const error = new Error(result.error);
-    error.status = 400;
-    throw error;
-  }
-
-  const product = products.find(item => String(item._id || item.slug) === String(body.productId) || item.slug === String(body.productId));
-  const whatsappConfig = settings?.data?.whatsapp || {};
-  const prefix = String(whatsappConfig.referencePrefix || 'BM').replace(/[^A-Za-z0-9-]/g, '').slice(0, 8) || 'BM';
-  const reference = `${prefix}-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${cryptoRandomReference()}`;
-  const order = await Order.create({
-    reference,
-    customer: { name: result.order.customerName, phone: result.order.customerPhone, email: result.order.email },
-    product: { productId: product._id, name: product.name, brand: product.brand, sku: product.sku || '', unitPrice: result.order.product.price, quantity: result.order.quantity },
-    requirements: result.order.requirements,
-    status: 'request-recorded',
-    history: [{ status: 'request-recorded', note: 'Customer submitted the website form; WhatsApp message may not have been sent.' }]
-  });
-
-  return {
-    order,
-    reference,
-    result,
-    product,
-    settings,
-    whatsappNumber: orderWhatsAppNumber(settings?.data),
-    contactEmail: String((settings?.data?.site || {}).contactEmail || '').trim(),
-    whatsappConfig
-  };
-}
 
 app.get('/api/products', async (request, response) => {
   response.set({ 'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate', Pragma: 'no-cache', Expires: '0' });
@@ -290,7 +255,8 @@ app.get('/api/products', async (request, response) => {
       site: publicSiteSettings(settings?.data),
       databaseConnected: true,
       catalogMode: 'database',
-      whatsappConfigured: Boolean(orderWhatsAppNumber(settings?.data))
+      whatsappConfigured: Boolean(orderWhatsAppNumber(settings?.data)),
+      smsConfigured: Boolean(orderSmsNumber(settings?.data))
     });
   } catch (error) {
     console.error('Could not load products from MongoDB:', error.message);
@@ -305,7 +271,7 @@ function publicSiteSettings(data = {}) {
   const footer = data.footer || {};
   const navigation = Array.isArray(data.navigation) ? data.navigation : [];
   return {
-    site: { name: String(site.name || 'BowlersMechanic').slice(0, 100), currency: 'USD', announcement: String(site.announcement || '').slice(0, 240), announcementVisible: Boolean(site.announcementVisible), contactEmail: String(site.contactEmail || '').slice(0, 254), contactPhone: String(site.contactPhone || '').slice(0, 30), whatsappNumber: orderWhatsAppNumber(data) || '' },
+    site: { name: String(site.name || 'BowlersMechanic').slice(0, 100), currency: 'USD', announcement: String(site.announcement || '').slice(0, 240), announcementVisible: Boolean(site.announcementVisible), contactEmail: String(site.contactEmail || '').slice(0, 254), contactPhone: String(site.contactPhone || '').slice(0, 30), whatsappNumber: orderWhatsAppNumber(data) || '', smsNumber: orderSmsNumber(data) || '' },
     homepage: {
       headline: String(homepage.headline || 'Find your next strike.').slice(0, 120),
       subtitle: String(homepage.subtitle || 'The right gear changes how you play. Explore the catalogue and talk directly with BowlersMechanic about your next setup.').slice(0, 500),
@@ -333,20 +299,45 @@ async function recordOrderRequest(body, settingsData = {}) {
   const products = await Product.find({ active: true, isStarter: { $ne: true }, $or: [{ status: 'published' }, { status: { $exists: false } }] }).lean();
   const result = validateOrder(body, products);
   if (result.error) return { error: result.error, status: 400 };
-  const product = products.find(item => String(item._id || item.slug) === String(body.productId) || item.slug === String(body.productId));
+
+  const items = Array.isArray(result.order.items) && result.order.items.length ? result.order.items : [result.order.product];
+  const primaryItem = items[0];
+  const primaryProduct = products.find(item => String(item._id || item.slug) === String(primaryItem.productId) || item.slug === String(primaryItem.slug));
   const whatsappConfig = settingsData.whatsapp || {};
   const prefix = String(whatsappConfig.referencePrefix || 'BM').replace(/[^A-Za-z0-9-]/g, '').slice(0, 8) || 'BM';
   const reference = `${prefix}-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${cryptoRandomReference()}`;
+
   const order = await Order.create({
     reference,
     customer: { name: result.order.customerName, phone: result.order.customerPhone, email: result.order.email },
-    product: { productId: product._id, name: product.name, brand: product.brand, sku: product.sku || '', unitPrice: result.order.product.price, quantity: result.order.quantity },
+    product: {
+      productId: primaryProduct?._id,
+      name: primaryItem.name,
+      brand: primaryItem.brand,
+      sku: primaryItem.sku || '',
+      unitPrice: primaryItem.price,
+      quantity: primaryItem.quantity,
+      weight: primaryItem.weight || ''
+    },
+    items: items.map(item => {
+      const matched = products.find(product => String(product._id || product.slug) === String(item.productId) || product.slug === String(item.slug));
+      return {
+        productId: matched?._id,
+        name: item.name,
+        brand: item.brand,
+        sku: item.sku || '',
+        unitPrice: item.price,
+        quantity: item.quantity,
+        weight: item.weight || ''
+      };
+    }),
     requirements: result.order.requirements,
     status: 'request-recorded',
-    history: [{ status: 'request-recorded', note: 'Customer submitted an order request through the website; owner follow-up is pending.' }]
+    history: [{ status: 'request-recorded', note: `Customer submitted ${items.length} item${items.length === 1 ? '' : 's'} through the website; owner follow-up is pending.` }]
   });
+
   console.info(`Order request ${order.reference} recorded; customer follow-up is pending.`);
-  return { order, product, validated: result.order };
+  return { order, product: primaryProduct, validated: result.order, items };
 }
 
 app.post('/api/orders', orderRequestLimiter, async (request, response) => {
@@ -357,8 +348,11 @@ app.post('/api/orders', orderRequestLimiter, async (request, response) => {
     if (result.error) return response.status(result.status).json({ error: result.error });
     response.status(201).json({
       reference: result.order.reference,
+      order: { reference: result.order.reference },
       product: { name: result.product.name, brand: result.product.brand },
+      items: (result.items || []).map(item => ({ name: item.name, brand: item.brand, quantity: item.quantity, weight: item.weight || '', price: item.price })),
       whatsappNumber: orderWhatsAppNumber(settings?.data),
+      smsNumber: orderSmsNumber(settings?.data),
       contactEmail: String(settings?.data?.site?.contactEmail || '').trim()
     });
   } catch (error) {

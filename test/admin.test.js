@@ -73,16 +73,20 @@ test('admin authentication, CSRF, private dashboard, and logout use Mongo-backed
 
     const settingsResponse = await fetch(`${baseUrl}/api/admin/settings`, { headers: { Cookie: cookie } });
     assert.equal(settingsResponse.status, 200);
-    const currentSettings = (await settingsResponse.json()).settings;
-    const changedNumber = '14158675309';
+    const settingsBody = await settingsResponse.json();
+    const currentSettings = settingsBody.settings || {};
+    const changedNumber = '14158675310';
+    const changedSmsNumber = '14158675311';
     const saveSettingsResponse = await fetch(`${baseUrl}/api/admin/settings`, {
-      method: 'PUT', headers: { Cookie: cookie, 'x-csrf-token': login.csrfToken, 'content-type': 'application/json' },
-      body: JSON.stringify({ settings: { ...currentSettings, whatsapp: { ...(currentSettings.whatsapp || {}), number: changedNumber, enabled: true } } })
+      method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify({ settings: { ...currentSettings, whatsapp: { ...(currentSettings.whatsapp || {}), number: changedNumber, enabled: true }, sms: { ...(currentSettings.sms || {}), number: changedSmsNumber, enabled: true } } })
     });
     assert.equal(saveSettingsResponse.status, 200);
     const savedSettings = await saveSettingsResponse.json();
     assert.equal(savedSettings.settings.whatsapp.number, changedNumber);
     assert.equal(savedSettings.whatsappConfigured, true);
+    assert.equal(savedSettings.settings.sms.number, changedSmsNumber);
+    assert.equal(savedSettings.smsConfigured, true);
 
     const privateProducts = await fetch(`${baseUrl}/api/admin/products?limit=5`, { headers: { Cookie: cookie } });
     assert.equal(privateProducts.status, 200);

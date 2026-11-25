@@ -14,8 +14,18 @@ const orderSchema = new mongoose.Schema({
     brand: { type: String, required: true },
     sku: { type: String, default: '' },
     unitPrice: { type: Number, default: null },
-    quantity: { type: Number, required: true, min: 1, max: 50 }
+    quantity: { type: Number, required: true, min: 1, max: 50 },
+    weight: { type: String, default: '' }
   },
+  items: [{
+    productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
+    name: { type: String, default: '' },
+    brand: { type: String, default: '' },
+    sku: { type: String, default: '' },
+    unitPrice: { type: Number, default: null },
+    quantity: { type: Number, required: true, min: 1, max: 50 },
+    weight: { type: String, default: '' }
+  }],
   requirements: { type: String, default: '', maxlength: 500 },
   status: { type: String, enum: statusValues, default: 'request-recorded' },
   confirmedPrice: { type: Number, default: null, min: 0 },

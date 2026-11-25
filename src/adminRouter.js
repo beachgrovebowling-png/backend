@@ -16,7 +16,7 @@ const Visitor = require('./models/Visitor');
 const { normalizeBallBrand } = require('./brands');
 const { createCsrfToken, requireAdmin, cleanText } = require('./security');
 const { deleteImage, putImage, storageStatus } = require('./storage');
-const { configuredWhatsAppNumber } = require('./order');
+const { configuredPhoneNumber, configuredSmsNumber, configuredWhatsAppNumber } = require('./order');
 const { visitorDateWindows } = require('./visitor');
 const { hasEmailConfiguration, sendTestEmail } = require('./visitorNotifications');
 
@@ -227,7 +227,7 @@ router.get('/dashboard', requireDatabase, async (request, response, next) => {
       recentVisitors,
       recentOrders,
       activities,
-      status: { database: 'connected', storage: storageStatus(), whatsappConfigured: Boolean((settings?.data?.whatsapp?.enabled && configuredWhatsAppNumber(settings.data.whatsapp.number)) || configuredWhatsAppNumber()), website: 'online' }
+      status: { database: 'connected', storage: storageStatus(), whatsappConfigured: Boolean((settings?.data?.whatsapp?.enabled && configuredWhatsAppNumber(settings.data.whatsapp.number)) || configuredWhatsAppNumber()), smsConfigured: Boolean((settings?.data?.sms?.enabled && configuredSmsNumber(settings.data.sms.number)) || configuredSmsNumber()), website: 'online' }
     });
   } catch (error) { next(error); }
 });
@@ -510,7 +510,12 @@ router.delete('/media/:id', requireDatabase, async (request, response, next) => 
 router.get('/settings', requireDatabase, async (request, response, next) => {
   try {
     const settings = await SiteSettings.findOne({ key: 'main' }).lean();
-    response.json({ settings: settings?.data || {}, storage: storageStatus(), whatsappConfigured: Boolean(configuredWhatsAppNumber(settings?.data?.whatsapp?.number) || configuredWhatsAppNumber()) });
+    response.json({
+      settings: settings?.data || {},
+      storage: storageStatus(),
+      whatsappConfigured: Boolean(configuredWhatsAppNumber(settings?.data?.whatsapp?.number) || configuredWhatsAppNumber()),
+      smsConfigured: Boolean(configuredSmsNumber(settings?.data?.sms?.number) || configuredSmsNumber())
+    });
   } catch (error) { next(error); }
 });
 
@@ -518,16 +523,21 @@ router.put('/settings', requireDatabase, async (request, response, next) => {
   try {
     const current = await SiteSettings.findOne({ key: 'main' }) || new SiteSettings({ key: 'main', data: {} });
     const incoming = request.body.settings || {};
-    const allowedTop = ['site', 'homepage', 'branding', 'navigation', 'footer', 'seo', 'whatsapp'];
+    const allowedTop = ['site', 'homepage', 'branding', 'navigation', 'footer', 'seo', 'whatsapp', 'sms'];
     const data = current.data?.toObject ? current.data.toObject() : { ...(current.data || {}) };
     for (const key of allowedTop) if (incoming[key] && typeof incoming[key] === 'object' && !Array.isArray(incoming[key])) data[key] = incoming[key];
     if (data.whatsapp?.enabled && !configuredWhatsAppNumber(data.whatsapp.number)) return response.status(400).json({ error: 'WhatsApp can only be enabled after a valid complete number is entered.' });
+    if (data.sms?.enabled && !configuredSmsNumber(data.sms.number)) return response.status(400).json({ error: 'Text ordering can only be enabled after a valid complete number is entered.' });
     data.site = { currency: 'USD', ...(data.site || {}) };
     current.data = data;
     current.updatedBy = request.session.admin.id;
     await current.save();
     await logActivity(request.session.admin, 'settings.update', 'settings', current._id, 'Updated website settings');
-    response.json({ settings: current.data, whatsappConfigured: Boolean(configuredWhatsAppNumber(data.whatsapp?.number) || configuredWhatsAppNumber()) });
+    response.json({
+      settings: current.data,
+      whatsappConfigured: Boolean(configuredWhatsAppNumber(data.whatsapp?.number) || configuredWhatsAppNumber()),
+      smsConfigured: Boolean(configuredSmsNumber(data.sms?.number) || configuredSmsNumber())
+    });
   } catch (error) { next(error); }
 });
 
