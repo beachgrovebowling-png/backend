@@ -11,17 +11,19 @@ test('WhatsApp number rejects the incomplete +1 and accepts a complete internati
 
 test('order validation requires a listed product and valid customer details', () => {
   const products = [{ slug: 'venom-shock', name: 'Venom Shock', brand: 'Motiv', price: null }];
-  const body = { customerName: 'Alex Rider', customerPhone: '+1 202 555 0142', productId: 'venom-shock', quantity: '2', paymentMethod: 'Zelle' };
+  const body = { customerName: 'Alex Rider', customerPhone: '+1 202 555 0142', shippingAddress: '123 Main St, Miami, FL 33101, USA', productId: 'venom-shock', quantity: '2', paymentMethod: 'Zelle' };
   const result = validateOrder(body, products);
   assert.equal(result.error, undefined);
   assert.equal(result.order.quantity, 2);
+  assert.equal(result.order.shippingAddress, body.shippingAddress);
+  assert.match(validateOrder({ ...body, shippingAddress: '' }, products).error, /shipping address/i);
   assert.equal(validateOrder({ ...body, quantity: '0' }, products).error, 'Choose a quantity from 1 to 50.');
   assert.match(validateOrder({ ...body, productId: 'missing' }, products).error, /no longer available/);
 });
 
 test('order validation accepts only listed payment methods and includes preference in WhatsApp message', () => {
   const products = [{ slug: 'venom-shock', name: 'Venom Shock', brand: 'Motiv', price: null }];
-  const body = { customerName: 'Alex Rider', customerPhone: '+1 202 555 0142', productId: 'venom-shock', quantity: '1', paymentMethod: 'Apple Pay' };
+  const body = { customerName: 'Alex Rider', customerPhone: '+1 202 555 0142', shippingAddress: '123 Main St, Miami, FL 33101, USA', productId: 'venom-shock', quantity: '1', paymentMethod: 'Apple Pay' };
   const result = validateOrder(body, products);
   assert.equal(result.order.paymentMethod, 'Apple Pay');
   assert.match(buildWhatsAppMessage(result.order), /Preferred payment method: Apple Pay/);
@@ -90,7 +92,7 @@ test('HTTP endpoints expose readiness only and refuse incomplete WhatsApp redire
 });
 
 test('order pricing uses the current confirmed database price and sale price', () => {
-  const body = { customerName: 'Alex Rider', customerPhone: '+1 202 555 0142', productId: 'storm-ice-spare-ball', quantity: '2', paymentMethod: 'Zelle' };
+  const body = { customerName: 'Alex Rider', customerPhone: '+1 202 555 0142', shippingAddress: '123 Main St, Miami, FL 33101, USA', productId: 'storm-ice-spare-ball', quantity: '2', paymentMethod: 'Zelle' };
   const products = [{ slug: 'storm-ice-spare-ball', name: 'Spare Ball', brand: 'Storm', price: 180, salePrice: 145, priceConfirmed: true }];
   assert.equal(validateOrder(body, products).order.product.price, 145);
   assert.equal(validateOrder(body, [{ ...products[0], salePrice: null }]).order.product.price, 180);

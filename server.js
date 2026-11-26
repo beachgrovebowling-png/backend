@@ -336,7 +336,7 @@ async function recordOrderRequest(body, settingsData = {}) {
 
   const order = await Order.create({
     reference,
-    customer: { name: result.order.customerName, phone: result.order.customerPhone, email: result.order.email },
+    customer: { name: result.order.customerName, phone: result.order.customerPhone, email: result.order.email, shippingAddress: result.order.shippingAddress },
     product: {
       productId: primaryProduct?._id,
       name: primaryItem.name,

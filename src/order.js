@@ -80,12 +80,14 @@ function validateOrder(body, products) {
   const customerName = String(body.customerName || '').trim();
   const customerPhone = String(body.customerPhone || '').trim();
   const email = String(body.email || '').trim();
+  const shippingAddress = String(body.shippingAddress || '').trim();
   const paymentMethod = String(body.paymentMethod || '').trim();
   const requirements = String(body.requirements || '').trim();
 
   if (customerName.length < 2 || customerName.length > 100) return { error: 'Enter your name (2 to 100 characters).' };
   if (!PHONE_PATTERN.test(customerPhone) || customerPhone.replace(/\D/g, '').length < 7) return { error: 'Enter a valid phone number.' };
   if (email && (email.length > 254 || !EMAIL_PATTERN.test(email))) return { error: 'Enter a valid email address, or leave it blank.' };
+  if (shippingAddress.length < 10 || shippingAddress.length > 300) return { error: 'Enter your shipping address (10 to 300 characters).' };
   if (!PAYMENT_METHODS.has(paymentMethod)) return { error: 'Choose a supported payment method.' };
   if (requirements.length > 500) return { error: 'Additional requirements must be 500 characters or fewer.' };
 
@@ -113,6 +115,7 @@ function validateOrder(body, products) {
       customerName,
       customerPhone,
       email,
+      shippingAddress,
       quantity: primary.quantity,
       paymentMethod,
       requirements,
@@ -136,6 +139,7 @@ function buildWhatsAppMessage(order) {
     `Customer: ${order.customerName}`,
     `Phone: ${order.customerPhone}`,
     ...(order.email ? [`Email: ${order.email}`] : []),
+    ...(order.shippingAddress ? [`Shipping address: ${order.shippingAddress}`] : []),
     '',
     'Items:',
     ...items.map(formatOrderItemLine),
