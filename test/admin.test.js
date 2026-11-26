@@ -133,6 +133,27 @@ test('admin authentication, CSRF, private dashboard, and logout use Mongo-backed
     orderId = recordedOrder._id;
     assert.equal(recordedOrder.status, 'request-recorded');
 
+    const invalidReviewResponse = await fetch(`${baseUrl}/api/admin/orders/${orderId}`, {
+      method: 'PUT', headers: { Cookie: cookie, 'x-csrf-token': login.csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ status: recordedOrder.status, reviewText: 'Great service.', reviewRating: 6 })
+    });
+    assert.equal(invalidReviewResponse.status, 400);
+
+    const savedReviewResponse = await fetch(`${baseUrl}/api/admin/orders/${orderId}`, {
+      method: 'PUT', headers: { Cookie: cookie, 'x-csrf-token': login.csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ status: recordedOrder.status, reviewText: 'Great service and a smooth order.', reviewRating: 5 })
+    });
+    assert.equal(savedReviewResponse.status, 200);
+    const savedReview = (await savedReviewResponse.json()).order.review;
+    assert.equal(savedReview.published, true);
+    assert.equal(savedReview.rating, 5);
+
+    const publicReviewsResponse = await fetch(`${baseUrl}/api/reviews`);
+    assert.equal(publicReviewsResponse.status, 200);
+    const publicReviews = await publicReviewsResponse.json();
+    assert.ok(publicReviews.reviews.some(review => review.text === 'Great service and a smooth order.'));
+    assert.ok(!JSON.stringify(publicReviews).includes('Temporary QA Customer'));
+
     const csv = await fetch(`${baseUrl}/api/admin/orders.csv`, { headers: { Cookie: cookie } });
     assert.equal(csv.status, 200);
     assert.match(csv.headers.get('content-type'), /text\/csv/);

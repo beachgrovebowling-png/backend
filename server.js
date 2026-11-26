@@ -289,6 +289,33 @@ function publicSiteSettings(data = {}) {
   };
 }
 
+app.get('/api/reviews', async (request, response) => {
+  response.set('Cache-Control', 'no-store');
+  if (mongoose.connection.readyState !== 1) {
+    return response.status(503).json({ error: 'Reviews are unavailable because the database is not connected.' });
+  }
+  try {
+    const orders = await Order.find({ 'review.published': true, 'review.text': { $nin: ['', null] } })
+      .sort({ 'review.updatedAt': -1 })
+      .limit(12)
+      .select('product.name product.brand review.rating review.text review.updatedAt')
+      .lean();
+    const reviews = orders
+      .filter(order => Number.isInteger(order.review?.rating) && order.review.rating >= 1 && order.review.rating <= 5 && order.review.text)
+      .map(order => ({
+        brand: String(order.product?.brand || '').slice(0, 80),
+        productName: String(order.product?.name || '').slice(0, 120),
+        rating: order.review.rating,
+        text: String(order.review.text).slice(0, 1200),
+        updatedAt: order.review.updatedAt ? new Date(order.review.updatedAt).toISOString() : null
+      }));
+    response.json({ reviews });
+  } catch (error) {
+    console.error(`Could not load public reviews: ${error.message}`);
+    response.status(503).json({ error: 'Reviews are temporarily unavailable.' });
+  }
+});
+
 function safePublicUrl(value) {
   const url = String(value || '').trim();
   return url.startsWith('/') || /^https:\/\//i.test(url) ? url.slice(0, 300) : '#';

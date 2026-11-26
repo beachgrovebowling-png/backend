@@ -573,6 +573,16 @@ router.put('/orders/:id', requireDatabase, async (request, response, next) => {
     order.adminNotes = cleanText(request.body.adminNotes, 3000);
     order.shippingInfo = cleanText(request.body.shippingInfo, 1000);
     order.cancelReason = cleanText(request.body.cancelReason, 500);
+    let reviewUpdated = false;
+    if (Object.prototype.hasOwnProperty.call(request.body, 'reviewText')) {
+      const reviewText = cleanText(request.body.reviewText, 1200);
+      if (reviewText) {
+        const rating = Number(request.body.reviewRating);
+        if (!Number.isInteger(rating) || rating < 1 || rating > 5) return response.status(400).json({ error: 'Choose a review rating from 1 to 5 stars.' });
+        order.review = { rating, text: reviewText, published: true, updatedAt: new Date() };
+        reviewUpdated = true;
+      }
+    }
     if (request.body.confirmedPrice !== '' && request.body.confirmedPrice != null) {
       const price = Number(request.body.confirmedPrice);
       if (!Number.isFinite(price) || price < 0) return response.status(400).json({ error: 'Confirmed price must be a non-negative amount.' });
@@ -580,6 +590,7 @@ router.put('/orders/:id', requireDatabase, async (request, response, next) => {
     }
     if (previous !== order.status) order.history.push({ status: order.status, note: order.cancelReason || '', changedBy: request.session.admin.id });
     await order.save();
+    if (reviewUpdated) await logActivity(request.session.admin, 'order.review.publish', 'order', order._id, `Published a review for ${order.reference}`);
     await logActivity(request.session.admin, 'order.update', 'order', order._id, `Changed ${order.reference} from ${previous} to ${order.status}`);
     response.json({ order });
   } catch (error) { next(error); }

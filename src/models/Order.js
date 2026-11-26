@@ -32,10 +32,17 @@ const orderSchema = new mongoose.Schema({
   adminNotes: { type: String, default: '', maxlength: 3000 },
   shippingInfo: { type: String, default: '', maxlength: 1000 },
   cancelReason: { type: String, default: '', maxlength: 500 },
+  review: {
+    rating: { type: Number, min: 1, max: 5 },
+    text: { type: String, default: '', maxlength: 1200 },
+    published: { type: Boolean, default: false },
+    updatedAt: { type: Date }
+  },
   history: [{ status: { type: String, enum: statusValues }, note: { type: String, default: '' }, changedAt: { type: Date, default: Date.now }, changedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' } }]
 }, { timestamps: true });
 
 orderSchema.index({ status: 1, createdAt: -1 });
 orderSchema.index({ 'customer.name': 1, reference: 1 });
+orderSchema.index({ 'review.published': 1, 'review.updatedAt': -1 });
 
 module.exports = mongoose.models.Order || mongoose.model('Order', orderSchema);
